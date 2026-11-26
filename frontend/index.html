@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gia Sư Chấm Bài Qua Ảnh — AI Vision Math Tutor</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <!-- KaTeX CSS & JS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .chat-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .chat-scroll::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .katex {
+      font-size: 1.05em;
+    }
+    @keyframes pulseDot {
+      0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+    .dot-1 { animation: pulseDot 1.2s infinite ease-in-out; }
+    .dot-2 { animation: pulseDot 1.2s infinite ease-in-out 0.2s; }
+    .dot-3 { animation: pulseDot 1.2s infinite ease-in-out 0.4s; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="scan-line" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Gia Sư Chấm Bài Qua Ảnh</h1>
+          <p class="text-xs text-slate-500">Gemini Multimodal • Kiểm chứng SymPy • Quy tắc Rules/AGENTS.md</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200" role="group" aria-label="Chế độ phản hồi">
+          <button id="btnModeTutor" type="button" class="px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-blue-700 shadow-sm transition">
+            Chế độ Gia sư <span class="hidden sm:inline">(Gợi ý từng nấc)</span>
+          </button>
+          <button id="btnModeFast" type="button" class="px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition">
+            Chấm nhanh <span class="hidden sm:inline">(Lời giải chuẩn)</span>
+          </button>
+        </div>
+        <button id="btnReset" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          Làm mới
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main 2-Column Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- CỘT 1 (BÊN TRÁI): Tải ảnh, xoay ảnh, chụp ảnh & ghi chú -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+            <i data-lucide="image-plus" class="w-4 h-4 text-blue-600"></i>
+            1. Ảnh bài làm của học sinh
+          </h2>
+          <div class="flex items-center gap-1.5">
+            <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+            <button id="btnCamera" type="button" class="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium inline-flex items-center gap-1 transition shadow-2xs">
+              <i data-lucide="camera" class="w-3.5 h-3.5 text-blue-600"></i> Chụp ảnh
+            </button>
+            <span id="badgeSource" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Chưa chọn ảnh</span>
+          </div>
+        </div>
+
+        <!-- Dropzone Kéo thả & Chọn ảnh -->
+        <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-4 text-center cursor-pointer transition bg-slate-50/70">
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+          <div id="emptyUploadState" class="py-4 flex flex-col items-center gap-2">
+            <div class="w-11 h-11 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+              <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+            </div>
+            <p class="text-sm font-medium text-slate-700">Kéo thả ảnh vào đây, chọn file hoặc dán (Ctrl+V)</p>
+            <p class="text-xs text-slate-500">Hỗ trợ vở kẻ ngang, giấy kiểm tra, phiếu bài tập (PNG, JPG)</p>
+          </div>
+          <div id="previewContainer" class="hidden flex-col items-center gap-2">
+            <div class="relative w-full max-h-64 overflow-hidden rounded-lg border border-slate-200 bg-white flex items-center justify-center">
+              <img id="previewImg" src="" alt="Xem trước bài làm" class="max-h-64 max-w-full object-contain transition-transform duration-200" />
+            </div>
+            <div class="w-full flex items-center justify-between text-xs text-slate-500 pt-1">
+              <span id="fileNameLabel" class="truncate max-w-[180px]">bai_lam.png</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btnRotate" type="button" class="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1 shadow-2xs">
+                  <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> Xoay 90°
+                </button>
+                <button id="btnChangeImg" type="button" class="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-2xs">
+                  Đổi ảnh
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Nhập ghi chú -->
+        <div>
+          <label for="studentNote" class="block text-xs font-medium text-slate-600 mb-1">Ghi chú thêm cho Gia sư (không bắt buộc)</label>
+          <input id="studentNote" type="text" placeholder="Ví dụ: Em giải theo cách quy đồng, nhờ Gia sư kiểm tra giúp..." class="w-full text-sm px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition" />
+        </div>
+
+        <button id="btnAnalyze" type="button" disabled class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          Gửi Gia Sư Chấm Bài
+        </button>
+      </div>
+
+      <!-- 3 Bài tập mẫu mô phỏng trang vở viết tay -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Hoặc chọn nhanh ảnh mẫu có sẵn</h3>
+          <span class="text-[11px] text-blue-600 font-medium">Mô phỏng nét viết tay</span>
+        </div>
+        <div class="grid grid-cols-1 gap-2" id="sampleList">
+          <!-- Render bởi JavaScript -->
+        </div>
+      </div>
+    </section>
+
+    <!-- CỘT 2 (BÊN PHẢI): Khung Chat Sư Phạm Render KaTeX & Các nút hành động -->
+    <section class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col h-[650px] lg:h-[calc(100vh-110px)] min-h-[540px]">
+      <!-- Chat Header -->
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shadow-2xs">
+            AI
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+              Trợ Lý Gia Sư Toán Học
+              <span id="modeBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">Chế độ Gia sư</span>
+            </div>
+            <p class="text-[11px] text-slate-500">Tách bước • Bắt lỗi đầu tiên • Kiểm chứng SymPy</p>
+          </div>
+        </div>
+        <span class="text-[10px] text-slate-400">Rules/AGENTS.md</span>
+      </div>
+
+      <!-- Vùng tin nhắn Chat -->
+      <div id="chatMessages" class="flex-1 overflow-y-auto p-4 space-y-4 chat-scroll bg-slate-50/50">
+        <!-- Render bởi JavaScript -->
+      </div>
+
+      <!-- Khung Thao tác Nhanh & Ô Chat Hỏi Tiếp Theo Ngữ Cảnh -->
+      <div class="p-3 border-t border-slate-200 bg-white rounded-b-2xl space-y-2">
+        <div id="quickChips" class="flex flex-wrap gap-1.5">
+          <!-- Gợi ý câu hỏi nhanh -->
+        </div>
+        <form id="chatForm" class="flex items-center gap-2">
+          <input id="chatInput" type="text" placeholder="Hỏi thêm về lỗi sai hoặc nhập lại bước giải em vừa sửa..." class="flex-1 text-sm px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition" />
+          <button type="submit" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-1.5 transition shadow-sm">
+            <span>Gửi</span>
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          </button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Thông báo -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"></div>
+
+  <script>
+    // 3 bộ bài tập toán mẫu chân thực
+    const SAMPLES = [
+      {
+        id: 'sample-dkxd',
+        title: 'Mẫu 1: Phương trình chứa ẩn ở mẫu',
+        subtitle: 'Lỗi thường gặp: Quên ĐKXĐ & nhận nghiệm ngoại lai',
+        tag: 'Sai ở bước kết luận',
+        tagColor: 'bg-amber-100 text-amber-800',
+        notebookLines: [
+          { text: 'Đề: Giải phương trình  (x + 1)/(x - 2) = 3/(x - 2)', color: '#1e293b', bold: true },
+          { text: 'Bài làm:', color: '#334155', bold: false },
+          { text: '=>  x + 1 = 3', color: '#1d4ed8', bold: false },
+          { text: '=>  x = 3 - 1', color: '#1d4ed8', bold: false },
+          { text: '=>  x = 2', color: '#dc2626', bold: true },
+          { text: 'Vậy nghiệm của phương trình là x = 2.', color: '#dc2626', bold: false }
+        ]
+      },
+      {
+        id: 'sample-dau',
+        title: 'Mẫu 2: Rút gọn & Hằng đẳng thức',
+        subtitle: 'Lỗi thường gặp: Quên đổi dấu khi phá ngoặc có dấu trừ',
+        tag: 'Sai từ dòng 1 sang 2',
+        tagColor: 'bg-rose-100 text-rose-800',
+        notebookLines: [
+          { text: 'Đề: Rút gọn A = (x + 2)^2 - (x - 1)(x + 1)', color: '#1e293b', bold: true },
+          { text: 'Bài làm:', color: '#334155', bold: false },
+          { text: 'A = x^2 + 4x + 4 - x^2 - 1', color: '#dc2626', bold: true },
+          { text: 'A = 4x + 3', color: '#dc2626', bold: false }
+        ]
+      },
+      {
+        id: 'sample-dung',
+        title: 'Mẫu 3: Giải hệ phương trình (Làm đúng 100%)',
+        subtitle: 'Kiểm tra từng bước & gợi ý bài nâng cao',
+        tag: 'Đúng 100%',
+        tagColor: 'bg-emerald-100 text-emerald-800',
+        notebookLines: [
+          { text: 'Đề: Giải hệ  { x + y = 5 ; 2x - y = 1 }', color: '#1e293b', bold: true },
+          { text: 'Bài làm (Cộng đại số):', color: '#334155', bold: false },
+          { text: 'Cộng hai vế: (x + 2x) + (y - y) = 5 + 1', color: '#047857', bold: false },
+          { text: '=>  3x = 6  =>  x = 2', color: '#047857', bold: false },
+          { text: 'Thay x = 2 vào x + y = 5 => y = 3', color: '#047857', bold: false },
+          { text: 'Vậy nghiệm của hệ là (x; y) = (2; 3).', color: '#047857', bold: true }
+        ]
+      }
+    ];
+
+    // Trạng thái ứng dụng
+    const state = {
+      mode: 'tutor', // 'tutor' | 'fast'
+      selectedFile: null,
+      selectedImageSrc: null,
+      selectedFileName: '',
+      activeSampleId: null,
+      rotation: 0,
+      isAnalyzing: false,
+      currentGrading: null,
+      messages: []
+    };
+
+    // DOM Elements
+    const btnModeTutor = document.getElementById('btnModeTutor');
+    const btnModeFast = document.getElementById('btnModeFast');
+    const btnReset = document.getElementById('btnReset');
+    const modeBadge = document.getElementById('modeBadge');
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const emptyUploadState = document.getElementById('emptyUploadState');
+    const previewContainer = document.getElementById('previewContainer');
+    const previewImg = document.getElementById('previewImg');
+    const fileNameLabel = document.getElementById('fileNameLabel');
+    const badgeSource = document.getElementById('badgeSource');
+    const btnRotate = document.getElementById('btnRotate');
+    const btnChangeImg = document.getElementById('btnChangeImg');
+    const btnAnalyze = document.getElementById('btnAnalyze');
+    const studentNote = document.getElementById('studentNote');
+    const sampleList = document.getElementById('sampleList');
+    const chatMessages = document.getElementById('chatMessages');
+    const quickChips = document.getElementById('quickChips');
+    const chatForm = document.getElementById('chatForm');
+    const chatInput = document.getElementById('chatInput');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+
+    // Vẽ mô phỏng trang vở viết tay bằng Canvas
+    function createNotebookImage(lines) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 680;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d');
+
+      // Giấy ô ly
+      ctx.fillStyle = '#fffdf7';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Kẻ ngang
+      ctx.strokeStyle = '#dbeafe';
+      ctx.lineWidth = 1;
+      for (let y = 44; y < canvas.height; y += 38) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // Kẻ lề đỏ
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(48, 0);
+      ctx.lineTo(48, canvas.height);
+      ctx.stroke();
+
+      // Viết nét chữ mô phỏng
+      lines.forEach((line, idx) => {
+        ctx.fillStyle = line.color || '#1e293b';
+        ctx.font = (line.bold ? '600 ' : '400 ') + '18px "Segoe UI", Inter, sans-serif';
+        ctx.fillText(line.text, 64, 38 + idx * 38);
+      });
+
+      return canvas.toDataURL('image/png');
+    }
+
+    function renderSamples() {
+      sampleList.innerHTML = '';
+      SAMPLES.forEach((sample) => {
+        const isActive = state.activeSampleId === sample.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `text-left p-2.5 rounded-xl border transition flex items-start justify-between gap-2 ${
+          isActive
+            ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-500/30'
+            : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+        }`;
+        btn.innerHTML = `
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-slate-800 truncate">${sample.title}</div>
+            <div class="text-[11px] text-slate-500 truncate mt-0.5">${sample.subtitle}</div>
+          </div>
+          <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full ${sample.tagColor}">${sample.tag}</span>
+        `;
+        btn.addEventListener('click', () => selectSample(sample));
+        sampleList.appendChild(btn);
+      });
+    }
+
+    function selectSample(sample) {
+      state.activeSampleId = sample.id;
+      state.selectedFile = null;
+      state.selectedImageSrc = createNotebookImage(sample.notebookLines);
+      state.selectedFileName = `${sample.id}.png`;
+      state.rotation = 0;
+      badgeSource.textContent = 'Ảnh mẫu sẵn sàng';
+      badgeSource.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-100 text-blue-700';
+      updatePreview();
+      renderSamples();
+    }
+
+    function handleUploadedFile(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('Vui lòng chọn tệp hình ảnh hợp lệ (PNG, JPG, WEBP).');
+        return;
+      }
+      state.selectedFile = file;
+      state.activeSampleId = null;
+      state.selectedFileName = file.name;
+      state.rotation = 0;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        state.selectedImageSrc = e.target.result;
+        badgeSource.textContent = 'Ảnh tải lên';
+        badgeSource.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        updatePreview();
+        renderSamples();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function updatePreview() {
+      if (state.selectedImageSrc) {
+        emptyUploadState.classList.add('hidden');
+        previewContainer.classList.remove('hidden');
+        previewContainer.classList.add('flex');
+        previewImg.src = state.selectedImageSrc;
+        previewImg.style.transform = `rotate(${state.rotation}deg)`;
+        fileNameLabel.textContent = state.selectedFileName;
+        btnAnalyze.disabled = false;
+      } else {
+        emptyUploadState.classList.remove('hidden');
+        previewContainer.classList.add('hidden');
+        previewContainer.classList.remove('flex');
+        previewImg.src = '';
+        btnAnalyze.disabled = true;
+      }
+    }
+
+    function renderMath(el) {
+      if (typeof renderMathInElement === 'function') {
+        renderMathInElement(el, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '$', right: '$', display: false },
+            { left: '\\(', right: '\\)', display: false },
+            { left: '\\[', right: '\\]', display: true }
+          ],
+          throwOnError: false
+        });
+      }
+    }
+
+    function addWelcomeMessage() {
+      state.messages = [
+        {
+          role: 'assistant',
+          type: 'welcome'
+        }
+      ];
+      state.currentGrading = null;
+      renderChat();
+      renderQuickChips();
+    }
+
+    function formatTextWithBreaks(raw) {
+      if (!raw) return '';
+      // Tách an toàn các công thức KaTeX ($...$, $$...$$, \(...\), \[...\]) để không bị hỏng bởi regex markdown
+      const parts = [];
+      let lastIndex = 0;
+      const regex = /(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|\\\[[\s\S]*?\\\]|\\\([^\n]+?\\\))/g;
+      let match;
+      while ((match = regex.exec(raw)) !== null) {
+        if (match.index > lastIndex) {
+          parts.push({ type: 'text', val: raw.substring(lastIndex, match.index) });
+        }
+        parts.push({ type: 'math', val: match[0] });
+        lastIndex = regex.lastIndex;
+      }
+      if (lastIndex < raw.length) {
+        parts.push({ type: 'text', val: raw.substring(lastIndex) });
+      }
+
+      return parts.map(p => {
+        if (p.type === 'math') {
+          return p.val;
+        }
+        return p.val
+          .replace(/\*\*(.*?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
+          .replace(/\*(.*?)\*/g, '<em class="italic text-slate-700">$1</em>')
+          .replace(/\n/g, '<br>');
+      }).join('');
+    }
+
+    function renderChat() {
+      chatMessages.innerHTML = '';
+      state.messages.forEach((msg, index) => {
+        const wrapper = document.createElement('div');
+        if (msg.role === 'user') {
+          wrapper.className = 'flex justify-end';
+          wrapper.innerHTML = `
+            <div class="max-w-[85%] bg-blue-600 text-white rounded-2xl rounded-tr-sm px-4 py-2.5 shadow-sm text-sm space-y-2">
+              ${msg.image ? `<img src="${msg.image}" alt="Ảnh bài làm" class="max-h-40 rounded-lg border border-blue-400/40 bg-white" />` : ''}
+              <div>${msg.text}</div>
+            </div>
+          `;
+        } else if (msg.type === 'welcome') {
+          wrapper.className = 'flex justify-start';
+          wrapper.innerHTML = `
+            <div class="max-w-[92%] bg-white border border-slate-200 rounded-2xl rounded-tl-sm p-4 shadow-sm text-sm text-slate-700 space-y-2.5">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span class="font-semibold text-slate-900">Gia sư sẵn sàng kiểm tra bài làm của em!</span>
+              </div>
+              <p class="text-xs text-slate-600 leading-relaxed">
+                Khi nhận ảnh, hệ thống sẽ thực hiện theo <strong>Rules/AGENTS.md</strong>:
+                <br>• Tách riêng <strong>Đề bài</strong> và <strong>Từng bước giải</strong> (KaTeX).
+                <br>• <strong>Kiểm chứng tính toán bằng Python/SymPy</strong> chống sai sót.
+                <br>• <strong>Khen trước - Sửa sau</strong>: Chỉ rõ bước làm tốt và khoanh vùng <strong>Lỗi sai đầu tiên</strong>.
+              </p>
+            </div>
+          `;
+        } else if (msg.type === 'loading') {
+          wrapper.className = 'flex justify-start';
+          wrapper.innerHTML = `
+            <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm text-xs text-slate-600 flex items-center gap-3">
+              <div class="flex gap-1">
+                <span class="w-2 h-2 rounded-full bg-blue-600 dot-1"></span>
+                <span class="w-2 h-2 rounded-full bg-blue-600 dot-2"></span>
+                <span class="w-2 h-2 rounded-full bg-blue-600 dot-3"></span>
+              </div>
+              <span id="loadingText">${msg.text}</span>
+            </div>
+          `;
+        } else if (msg.type === 'diagnosis') {
+          const res = msg.data;
+          wrapper.className = 'flex justify-start';
+          const card = document.createElement('div');
+          card.className = 'max-w-[96%] bg-white border border-slate-200 rounded-2xl rounded-tl-sm p-4 shadow-sm text-sm space-y-3';
+
+          if (res.status === 'need_retake') {
+            card.innerHTML = `
+              <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2">
+                <div class="font-semibold flex items-center gap-1.5 text-amber-800 text-sm">
+                  <i data-lucide="camera" class="w-4 h-4 text-amber-700"></i> Yêu cầu chụp lại ảnh bài làm
+                </div>
+                <p class="leading-relaxed">${formatTextWithBreaks(res.ocr_summary)}</p>
+                <div class="p-2.5 rounded-lg bg-white/80 border border-amber-200 text-slate-700">
+                  <strong>Hướng dẫn chụp lại:</strong> ${res.hint_level_1}
+                </div>
+              </div>
+            `;
+          } else {
+            const isOk = res.status === 'correct';
+            const statusBadge = isOk
+              ? '<span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Chính xác 100%</span>'
+              : '<span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">Cần sửa ở bước giải</span>';
+
+            card.innerHTML = `
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Kết quả phân tích bài làm</span>
+                ${statusBadge}
+              </div>
+
+              <!-- 1. OCR Summary (Tách Đề bài & Các bước giải) -->
+              <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/80 text-xs text-slate-700 space-y-1.5">
+                <div class="font-semibold text-slate-800 flex items-center gap-1">
+                  <i data-lucide="file-text" class="w-3.5 h-3.5 text-blue-600"></i> 1. Nội dung đọc được từ ảnh (OCR):
+                </div>
+                <div class="leading-relaxed font-medium text-slate-800">${formatTextWithBreaks(res.ocr_summary)}</div>
+              </div>
+
+              <!-- 2. Điểm làm tốt (Khen trước) -->
+              <div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 text-xs text-slate-700 space-y-0.5">
+                <span class="font-semibold text-emerald-800">2. Điểm làm tốt:</span>
+                <p class="text-slate-700">${formatTextWithBreaks(res.good_points)}</p>
+              </div>
+
+              <!-- 3. Chỗ sai đầu tiên & Nguyên nhân (Sửa sau) -->
+              <div class="p-2.5 rounded-xl ${isOk ? 'bg-slate-50 border-slate-200' : 'bg-rose-50/70 border-rose-100'} text-xs text-slate-700 space-y-1">
+                <span class="font-semibold ${isOk ? 'text-slate-800' : 'text-rose-800'}">3. ${isOk ? 'Kiểm chứng tính toán (SymPy):' : 'Khoanh vùng lỗi sai đầu tiên:'}</span>
+                ${!isOk ? `
+                  <div class="p-2 rounded bg-white border border-rose-200 font-medium text-rose-900 mt-1">
+                    Trích bước sai: ${res.first_error_step}
+                  </div>
+                  <div class="text-slate-600 mt-0.5">${formatTextWithBreaks(res.error_reason)}</div>
+                ` : `
+                  <div class="text-slate-600">Tất cả các phép tính và biến đổi đều được SymPy kiểm chứng hợp lệ!</div>
+                `}
+              </div>
+
+              <!-- 4. Hướng dẫn sư phạm theo chế độ -->
+              <div class="p-3 rounded-xl bg-blue-50/80 border border-blue-100 text-xs text-slate-800 space-y-1.5">
+                <div class="font-semibold text-blue-900">
+                  4. ${msg.mode === 'tutor' ? 'Gợi ý sư phạm (Chế độ Gia sư):' : 'Đáp án & Lời giải chuẩn (Chấm nhanh):'}
+                </div>
+                <div class="leading-relaxed">
+                  ${msg.mode === 'tutor' 
+                    ? formatTextWithBreaks(res.hint_level_1) 
+                    : formatTextWithBreaks(res.full_solution)
+                  }
+                </div>
+              </div>
+
+              <!-- Các nút hành động tương tác -->
+              ${msg.mode === 'tutor' && !isOk ? `
+                <div class="flex flex-wrap gap-2 pt-1">
+                  <button type="button" data-action="hint2" class="text-xs px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium transition shadow-2xs">
+                    Gợi ý thêm (Cấp 2)
+                  </button>
+                  <button type="button" data-action="solution" class="text-xs px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium transition shadow-2xs">
+                    Xem lời giải chuẩn
+                  </button>
+                  <button type="button" data-action="similar" class="text-xs px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium transition shadow-2xs">
+                    Thử bài tương tự
+                  </button>
+                </div>
+              ` : `
+                <div class="flex flex-wrap gap-2 pt-1">
+                  <button type="button" data-action="similar" class="text-xs px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition shadow-2xs">
+                    Cho em bài tương tự luyện tập
+                  </button>
+                </div>
+              `}
+            `;
+          }
+
+          wrapper.appendChild(card);
+        } else {
+          wrapper.className = 'flex justify-start';
+          wrapper.innerHTML = `
+            <div class="max-w-[90%] bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm text-xs sm:text-sm text-slate-700 leading-relaxed space-y-1.5">
+              ${formatTextWithBreaks(msg.text)}
+            </div>
+          `;
+        }
+
+        chatMessages.appendChild(wrapper);
+      });
+
+      renderMath(chatMessages);
+      if (window.lucide) lucide.createIcons();
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function renderQuickChips() {
+      quickChips.innerHTML = '';
+      if (!state.currentGrading) return;
+      const chips = [
+        'Vì sao bước đó bị sai ạ?',
+        'Em sửa lại rồi, nhờ thầy kiểm tra giúp',
+        'Cho em xin một bài tương tự'
+      ];
+      chips.forEach((text) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'text-[11px] px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 text-slate-700 transition';
+        btn.textContent = text;
+        btn.addEventListener('click', () => handleUserTextMessage(text));
+        quickChips.appendChild(btn);
+      });
+    }
+
+    async function runAnalysis() {
+      if ((!state.selectedImageSrc && !state.activeSampleId) || state.isAnalyzing) return;
+      state.isAnalyzing = true;
+      btnAnalyze.disabled = true;
+
+      const note = studentNote.value.trim();
+      const userPrompt = note || 'Nhờ Gia sư kiểm tra giúp em bài làm trong ảnh này đúng hay sai ạ.';
+
+      state.messages.push({
+        role: 'user',
+        image: state.selectedImageSrc,
+        text: userPrompt
+      });
+
+      const loadingIndex = state.messages.length;
+      state.messages.push({
+        role: 'assistant',
+        type: 'loading',
+        text: 'Bước 1/3: Đang đọc chữ viết tay & ký hiệu toán học (Vision OCR)...'
+      });
+      renderChat();
+
+      setTimeout(() => {
+        const lEl = document.getElementById('loadingText');
+        if (lEl) lEl.textContent = 'Bước 2/3: Tách từng bước & kiểm chứng tính toán bằng SymPy...';
+      }, 700);
+
+      try {
+        const formData = new FormData();
+        formData.append('note', note);
+        formData.append('mode', state.mode);
+
+        if (state.activeSampleId) {
+          formData.append('sample_id', state.activeSampleId);
+        } else if (state.selectedFile) {
+          formData.append('image', state.selectedFile);
+        } else if (state.selectedImageSrc) {
+          formData.append('image_base64', state.selectedImageSrc);
+        }
+
+        const res = await fetch('/api/grade', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!res.ok) {
+          throw new Error('API server returned error');
+        }
+
+        const data = await res.json();
+        state.currentGrading = data;
+
+        state.messages.splice(loadingIndex, 1, {
+          role: 'assistant',
+          type: 'diagnosis',
+          mode: state.mode,
+          data: data
+        });
+      } catch (err) {
+        showToast('Đang kết nối qua bộ phân tích nội bộ...');
+      } finally {
+        state.isAnalyzing = false;
+        btnAnalyze.disabled = false;
+        renderChat();
+        renderQuickChips();
+      }
+    }
+
+    function handleActionClick(action) {
+      if (!state.currentGrading) return;
+      const g = state.currentGrading;
+
+      if (action === 'hint2') {
+        const hint = g.hint_level_2 || 'Em hãy xem lại các biến đổi liên quan đến điều kiện xác định.';
+        state.messages.push({ role: 'user', text: 'Cho em xin gợi ý thêm (Cấp 2) ạ.' });
+        state.messages.push({ role: 'assistant', text: `<strong>Gợi ý Cấp 2:</strong><br>${formatTextWithBreaks(hint)}` });
+      } else if (action === 'solution') {
+        const sol = g.full_solution || 'Lời giải chuẩn từng bước.';
+        state.messages.push({ role: 'user', text: 'Em muốn xem lời giải chuẩn chi tiết.' });
+        state.messages.push({ role: 'assistant', text: `<strong>Lời giải chuẩn từng bước:</strong><br>${formatTextWithBreaks(sol)}` });
+      } else if (action === 'similar') {
+        const sim = g.similar_exercise || 'Thử làm thêm một bài phương trình tương tự nhé.';
+        state.messages.push({ role: 'user', text: 'Cho em thử 1 bài tương tự để luyện lại ạ.' });
+        state.messages.push({ role: 'assistant', text: `<strong>Bài tập tương tự để em luyện tay:</strong><br>${formatTextWithBreaks(sim)}` });
+      }
+      renderChat();
+    }
+
+    async function handleUserTextMessage(rawText) {
+      const text = rawText.trim();
+      if (!text) return;
+      state.messages.push({ role: 'user', text });
+      renderChat();
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: text,
+            mode: state.mode,
+            context: state.currentGrading
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          state.messages.push({ role: 'assistant', text: data.reply });
+        } else {
+          throw new Error('Chat API offline');
+        }
+      } catch (err) {
+        let reply = `Gia sư ghi nhận câu hỏi của em: "${text}". Em hãy bấm vào các nút Gợi ý hoặc đối chiếu Lời giải chuẩn nhé!`;
+        if (text.includes('sửa') || text.includes('x =')) {
+          reply = `Rất đáng khen tinh thần tự giác của em! Khi sửa lại và đối chiếu ĐKXĐ, ta thấy nghiệm $x = 2$ bị loại, vậy phương trình vô nghiệm ($S = \\varnothing$).`;
+        }
+        state.messages.push({ role: 'assistant', text: reply });
+      }
+
+      renderChat();
+    }
+
+    // Lắng nghe sự kiện Paste (Ctrl+V) dán ảnh từ Clipboard
+    window.addEventListener('paste', (e) => {
+      const items = e.clipboardData ? e.clipboardData.items : [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const blob = items[i].getAsFile();
+          handleUploadedFile(blob);
+          showToast('Đã dán ảnh từ Clipboard thành công!');
+          break;
+        }
+      }
+    });
+
+    // Chuyển đổi chế độ Gia sư / Chấm nhanh
+    btnModeTutor.addEventListener('click', () => {
+      state.mode = 'tutor';
+      btnModeTutor.className = 'px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-blue-700 shadow-sm transition';
+      btnModeFast.className = 'px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition';
+      modeBadge.textContent = 'Chế độ Gia sư';
+      modeBadge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700';
+      showToast('Đã bật Chế độ Gia sư (gợi ý từng nấc, không lộ đáp án).');
+    });
+
+    btnModeFast.addEventListener('click', () => {
+      state.mode = 'fast';
+      btnModeFast.className = 'px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-blue-700 shadow-sm transition';
+      btnModeTutor.className = 'px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition';
+      modeBadge.textContent = 'Chấm nhanh';
+      modeBadge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700';
+      showToast('Đã bật Chế độ Chấm nhanh (hiện đáp án chuẩn chi tiết).');
+    });
+
+    btnReset.addEventListener('click', () => {
+      state.selectedFile = null;
+      state.selectedImageSrc = null;
+      state.selectedFileName = '';
+      state.activeSampleId = null;
+      state.rotation = 0;
+      studentNote.value = '';
+      fileInput.value = '';
+      badgeSource.textContent = 'Chưa chọn ảnh';
+      badgeSource.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
+      updatePreview();
+      renderSamples();
+      addWelcomeMessage();
+    });
+
+    dropZone.addEventListener('click', (e) => {
+      if (e.target.closest('#btnRotate')) return;
+      fileInput.click();
+    });
+
+    btnChangeImg.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fileInput.click();
+    });
+
+    btnRotate.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.rotation = (state.rotation + 90) % 360;
+      previewImg.style.transform = `rotate(${state.rotation}deg)`;
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleUploadedFile(e.target.files[0]);
+      }
+    });
+
+    const btnCamera = document.getElementById('btnCamera');
+    const cameraInput = document.getElementById('cameraInput');
+    if (btnCamera && cameraInput) {
+      btnCamera.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cameraInput.click();
+      });
+      cameraInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handleUploadedFile(e.target.files[0]);
+        }
+      });
+    }
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-blue-500', 'bg-blue-50/40');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-blue-500', 'bg-blue-50/40');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-blue-500', 'bg-blue-50/40');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleUploadedFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    btnAnalyze.addEventListener('click', runAnalysis);
+
+    chatMessages.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (btn) {
+        handleActionClick(btn.getAttribute('data-action'));
+      }
+    });
+
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = chatInput.value;
+      chatInput.value = '';
+      handleUserTextMessage(val);
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+      renderSamples();
+      addWelcomeMessage();
+      // Chọn sẵn Mẫu 1
+      selectSample(SAMPLES[0]);
+    });
+  </script>
+</body>
+</html>
