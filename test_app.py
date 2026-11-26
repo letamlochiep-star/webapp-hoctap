@@ -57,8 +57,9 @@ def run_tests():
 
     # TEST 3: Cham bai qua Upload File anh binary (Multipart/Form-data)
     print("\n[TEST 3] Kiem tra cham bai bang File Upload thuc te...")
-    # Tao anh gia lap PNG hop le > 1000 bytes
-    dummy_png = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + (b'\x00' * 1024) + b'IEND\xaeB`\x82'
+    # Tạo ảnh PNG hợp lệ 1x1 pixel
+    valid_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    dummy_png = base64.b64decode(valid_png_b64)
     files = {"image": ("bai_tap_rut_gon.png", io.BytesIO(dummy_png), "image/png")}
     res = client.post("/api/grade", files=files, data={"note": "Em lam bai rut gon hang dang thuc", "mode": "fast"})
     assert res.status_code == 200, f"Upload loi: {res.text}"
