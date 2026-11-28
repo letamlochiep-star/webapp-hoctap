@@ -235,92 +235,166 @@ def _smart_fallback_analysis(note: str, mode: str) -> GradingResponse:
 
 def reply_chat(message: str, mode: str = "tutor", context: Optional[dict] = None) -> ChatResponse:
     """
-    Xử lý câu hỏi tiếp theo của học sinh theo ngữ cảnh bài vừa chấm
+    Xử lý câu hỏi tiếp theo của học sinh theo đúng trọng tâm câu hỏi và ngữ cảnh bài vừa chấm
     """
-    msg_lower = message.lower()
+    msg_clean = message.strip()
+    msg_lower = msg_clean.lower()
 
-    # Nếu có API Keys, gọi Gemini để trả lời theo ngữ cảnh bài chấm
+    # 1. Nếu có cấu hình API Keys, gọi Gemini 3 Flash với prompt sư phạm chuẩn xác
     if GEMINI_API_KEYS:
-        ctx_summary = ""
-        if context:
-            ctx_summary = f"Ngữ cảnh bài vừa chấm: Đề bài: {context.get('ocr_summary', '')}. Lỗi sai: {context.get('first_error_step', '')} ({context.get('error_reason', '')})."
+        ctx_info = ""
+        if context and context.get("ocr_summary"):
+            ctx_info = (
+                f"\n[NGỮ CẢNH BÀI VỪA CHẤM]\n"
+                f"- Đề bài & Bài giải: {context.get('ocr_summary', '')}\n"
+                f"- Nhận xét lỗi sai: {context.get('first_error_step', '')} ({context.get('error_reason', '')})\n"
+            )
 
-        prompt = (
-            f"Bạn là Gia Sư Toán Học Antigravity thân thiện, kiên nhẫn. {ctx_summary}\n"
-            f"Học sinh hỏi: '{message}'.\n"
-            "Hãy trả lời ân cần, giải thích dễ hiểu, dùng KaTeX ($...$ và $$...$$) cho công thức toán. "
-            "Không làm hộ cả bài nếu học sinh xin đáp án ở chế độ Gia sư."
+        system_prompt = (
+            "Bạn là Gia Sư Toán Học Sư Phạm Antigravity thân thiện, ân cần và giàu kinh nghiệm.\n"
+            "NGUYÊN TẮC QUAN TRỌNG NHẤT:\n"
+            "1. Phải trả lời CHÍNH XÁC VÀ ĐÚNG TRỌNG TÂM câu hỏi mà học sinh vừa đặt ra.\n"
+            "2. Mọi công thức, ký hiệu toán học BẮT BUỘC dùng LaTeX KaTeX: kẹp giữa $...$ (trong dòng) hoặc $$...$$ (khối công thức riêng).\n"
+            "3. Nếu học sinh hỏi về lý thuyết, định nghĩa hay phương pháp giải một dạng toán (ví dụ phương trình bậc nhất, hệ phương trình, rút gọn...), hãy giảng giải cặn kẽ từng bước, nêu rõ quy tắc và cho 1 ví dụ minh họa trực quan.\n"
+            "4. Tuyệt đối không trả lời chung chung hoặc rập khuôn câu chào."
         )
 
-        for model_name in ["gemini-3-flash-preview", "gemini-3.8-flash"]:
-            for attempt in range(min(3, len(GEMINI_API_KEYS))):
-                current_key = get_gemini_api_key()
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={current_key}"
-                payload = {"contents": [{"parts": [{"text": prompt}]}]}
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"}
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=15) as resp:
-                        res_data = json.loads(resp.read().decode("utf-8"))
-                        reply_text = res_data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                        return ChatResponse(
-                            reply=reply_text,
-                            suggested_actions=["Gợi ý thêm (Cấp 2)", "Xem lời giải chuẩn", "Thử bài tương tự"]
-                        )
-                except Exception:
-                    rotate_gemini_api_key()
+        user_content = f"{system_prompt}\n{ctx_info}\n[CÂU HỎI CỦA HỌC SINH]: {msg_clean}"
+        payload = {
+            "contents": [{"parts": [{"text": user_content}]}],
+            "generationConfig": {
+                "temperature": 0.3
+            }
+        }
+        data_bytes = json.dumps(payload).encode("utf-8")
 
-    # Fallback phản hồi Socratic nếu chưa kết nối mạng
-    if "vì sao" in msg_lower or "tại sao" in msg_lower or "sai" in msg_lower:
+        # Thử lần lượt qua tất cả các key trong pool
+        for attempt in range(len(GEMINI_API_KEYS)):
+            current_key = get_gemini_api_key()
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={current_key}"
+            req = urllib.request.Request(
+                url,
+                data=data_bytes,
+                headers={"Content-Type": "application/json"}
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    res_data = json.loads(resp.read().decode("utf-8"))
+                    reply_text = res_data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    print(f"[AI Tutor Chat] Phan hoi dung trong tam thanh cong qua key {attempt + 1}")
+                    return ChatResponse(
+                        reply=reply_text,
+                        suggested_actions=["Cho em ví dụ khác", "Xem bài tập tương tự", "Em hiểu rồi, cảm ơn Thầy/Cô!"]
+                    )
+            except urllib.error.HTTPError as http_err:
+                print(f"[AI Tutor Chat] Key {attempt + 1} HTTP {http_err.code}, xoay sang key tiep theo...")
+                rotate_gemini_api_key()
+            except Exception as ex:
+                print(f"[AI Tutor Chat] Key {attempt + 1} Error {ex}, xoay sang key tiep theo...")
+                rotate_gemini_api_key()
+
+    # 2. Kho tri thức Sư phạm dự phòng (Fallback Knowledge Base) trả lời đúng trọng tâm nếu mất mạng/hết quota
+    if "phương trình bậc nhất" in msg_lower or "bậc nhất một ẩn" in msg_lower:
+        reply = (
+            "Chào em! Dưới đây là phương pháp giải **Phương trình bậc nhất một ẩn** chuẩn xác nhất:\n\n"
+            "### 1. Dạng tổng quát\n"
+            "$$ax + b = 0 \\quad (a \\neq 0)$$\n\n"
+            "### 2. Hai quy tắc biến đổi tương đương cốt lõi\n"
+            "1. **Quy tắc chuyển vế:** Khi chuyển một số hạng từ vế này sang vế kia của phương trình, ta phải **đổi dấu** số hạng đó ($+$ thành $-$, $-$ thành $+$).\n"
+            "2. **Quy tắc nhân (chia) với một số:** Ta có thể nhân hoặc chia cả hai vế cho cùng một số khác $0$.\n\n"
+            "### 3. Các bước giải cụ thể\n"
+            "- **Bước 1 (Chuyển vế):** Chuyển $+b$ sang vế phải và đổi dấu: $$ax = -b$$\n"
+            "- **Bước 2 (Tìm $x$):** Chia cả hai vế cho $a$: $$x = \\frac{-b}{a}$$\n"
+            "- **Bước 3 (Kết luận):** Vậy tập nghiệm của phương trình là $S = \\left\\{ -\\frac{b}{a} \\right\\}$.\n\n"
+            "**Ví dụ minh họa:** Giải phương trình $2x - 6 = 0$\n"
+            "$\\Leftrightarrow 2x = 6$\n"
+            "$\\Leftrightarrow x = 6 : 2 \\Leftrightarrow x = 3$.\n"
+            "Vậy tập nghiệm là $S = \\{3\\}$."
+        )
+        actions = ["Cho em ví dụ nâng cao hơn", "Thử giải 1 bài tương tự", "Xem cách giải phương trình bậc hai"]
+
+    elif "bậc hai" in msg_lower:
+        reply = (
+            "Chào em! Phương pháp giải **Phương trình bậc hai một ẩn** ($ax^2 + bx + c = 0$ với $a \\neq 0$):\n\n"
+            "1. Tính biệt thức: $$\\Delta = b^2 - 4ac$$\n"
+            "2. Biện luận theo $\\Delta$:\n"
+            "- Nếu $\\Delta < 0$: Phương trình **vô nghiệm**.\n"
+            "- Nếu $\\Delta = 0$: Phương trình có **nghiệm kép**: $$x_1 = x_2 = -\\frac{b}{2a}$$\n"
+            "- Nếu $\\Delta > 0$: Phương trình có **hai nghiệm phân biệt**:\n"
+            "$$x_1 = \\frac{-b + \\sqrt{\\Delta}}{2a}; \\quad x_2 = \\frac{-b - \\sqrt{\\Delta}}{2a}$$"
+        )
+        actions = ["Công thức nghiệm thu gọn Delta phẩy", "Ví dụ phương trình bậc 2", "Định lý Viète"]
+
+    elif "hệ phương trình" in msg_lower:
+        reply = (
+            "Chào em! Để giải **Hệ hai phương trình bậc nhất hai ẩn**, ta thường dùng 2 phương pháp kinh điển:\n\n"
+            "1. **Phương pháp thế:** Rút một ẩn (ví dụ $x$) từ một phương trình rồi thế vào phương trình còn lại để được phương trình bậc nhất một ẩn.\n"
+            "2. **Phương pháp cộng đại số:** Nhân hai vế của mỗi phương trình với hệ số thích hợp sao cho hệ số của một ẩn bằng nhau (rồi trừ vế với vế) hoặc đối nhau (rồi cộng vế với vế) để triệt tiêu ẩn đó."
+        )
+        actions = ["Cho ví dụ phương pháp cộng đại số", "Cho ví dụ phương pháp thế", "Thử làm 1 bài hệ phương trình"]
+
+    elif "điều kiện xác định" in msg_lower or "đkxđ" in msg_lower:
+        reply = (
+            "**Quy tắc đặt Điều kiện xác định (ĐKXĐ) trong Toán học:**\n\n"
+            "1. **Phân thức $\\frac{A}{B}$:** Mẫu thức phải khác 0: $$B \\neq 0$$\n"
+            "2. **Căn thức bậc chẵn $\\sqrt{A}$:** Biểu thức dưới dấu căn không âm: $$A \\ge 0$$\n"
+            "3. **Căn dưới mẫu $\\frac{1}{\\sqrt{A}}$:** Biểu thức dưới căn phải dương: $$A > 0$$\n\n"
+            "*Lưu ý sống còn:* Luôn đặt ĐKXĐ trước khi quy đồng khử mẫu và nhớ đối chiếu điều kiện ở bước kết luận nghiệm!"
+        )
+        actions = ["Tại sao phải đặt ĐKXĐ?", "Ví dụ về nghiệm ngoại lai", "Thử bài tập có ĐKXĐ"]
+
+    elif "rút gọn" in msg_lower or "hằng đẳng thức" in msg_lower:
+        reply = (
+            "**Các bước chuẩn khi làm bài toán Rút gọn biểu thức:**\n\n"
+            "1. **Bước 1:** Tìm ĐKXĐ nếu đề bài chưa cho.\n"
+            "2. **Bước 2:** Phân tích các mẫu thức thành nhân tử (dùng 7 hằng đẳng thức đáng nhớ hoặc đặt nhân tử chung) để tìm mẫu thức chung (MTC).\n"
+            "3. **Bước 3:** Quy đồng mẫu thức và thu gọn tử thức (cực kỳ cẩn thận dấu trừ trước dấu ngoặc).\n"
+            "4. **Bước 4:** Phân tích tử thức thành nhân tử rồi rút gọn với mẫu thức chung."
+        )
+        actions = ["7 hằng đẳng thức đáng nhớ", "Lưu ý khi có dấu trừ trước ngoặc", "Cho bài tập rút gọn mẫu"]
+
+    elif "vì sao" in msg_lower or "tại sao" in msg_lower or "sai" in msg_lower:
         if context and context.get("error_reason"):
             reason = context.get("error_reason")
             first_step = context.get("first_error_step", "")
             reply = (
-                f"Ở dòng: *{first_step}* — nguyên nhân là do: {reason}\n\n"
-                "Em thử xem lại quy tắc hoặc bấm **'Gợi ý thêm'** để biết bước biến đổi tiếp theo nhé!"
+                f"Ở dòng: *{first_step}* — nguyên nhân sai là do:\n\n{reason}\n\n"
+                "Em xem kỹ lại quy tắc biến đổi hoặc bấm nút **'Gợi ý thêm'** để được hướng dẫn bước tiếp theo nhé!"
             )
         else:
             reply = (
-                "Chào em! Trong toán học, khi biến đổi phương trình chứa ẩn ở mẫu hoặc phá ngoặc có dấu trừ, "
-                "chúng ta rất dễ gặp hai lỗi kinh điển: quên **Điều kiện xác định** ($x \\neq x_0$) hoặc quên **đổi dấu toàn bộ số hạng bên trong ngoặc**."
+                "Trong giải toán, nguyên nhân sai phổ biến nhất thường rơi vào:\n"
+                "1. Quên đặt Điều kiện xác định dẫn đến nhận nhầm **nghiệm ngoại lai**.\n"
+                "2. **Quên đổi dấu** khi phá ngoặc có dấu trừ đằng trước hoặc khi chuyển vế."
             )
         actions = ["Gợi ý thêm (Cấp 2)", "Xem lời giải chuẩn", "Thử bài tương tự"]
-
-    elif "sửa lại" in msg_lower or "x =" in msg_lower or "đúng chưa" in msg_lower:
-        reply = (
-            "Rất tuyệt vời! Tinh thần tự giác phát hiện và sửa lại bài của em rất đáng khen ngợi. "
-            "Khi em đã loại nghiệm ngoại lai hoặc đổi đúng dấu, kết quả bài toán đã hoàn toàn chính xác rồi đấy!"
-        )
-        actions = ["Thử bài tương tự", "Xem lại lời giải chuẩn"]
-
-    elif "tương tự" in msg_lower or "bài tập" in msg_lower:
-        if context and context.get("similar_exercise"):
-            sim = context.get("similar_exercise")
-            reply = f"Thầy/Gia sư gửi em bài tập tương tự để rèn luyện nhé:\n\n{sim}"
-        else:
-            reply = (
-                "Gia sư gửi em bài tập tương tự:\n\n"
-                "**Đề bài:** Giải phương trình $$\\frac{3x - 1}{x - 2} = \\frac{5}{x - 2}$$\n\n"
-                "*Nhắc nhở nhẹ:* Hãy đặt ĐKXĐ trước khi khử mẫu nhé!"
-            )
-        actions = ["Em giải ra x = 2 (loại) đúng không?", "Xem lời giải chuẩn bài này"]
 
     elif "lời giải" in msg_lower or "đáp án" in msg_lower:
         if context and context.get("full_solution"):
             sol = context.get("full_solution")
             reply = f"**Lời giải chuẩn chi tiết từng bước:**\n\n{sol}"
         else:
-            reply = "Dưới đây là lời giải chuẩn từng bước giúp em đối chiếu toàn bộ quá trình biến đổi."
+            reply = "Em hãy chụp ảnh bài làm và bấm 'Gửi Gia Sư Chấm Bài' để nhận lời giải chuẩn chi tiết từng bước nhé!"
         actions = ["Thử bài tương tự"]
+
+    elif "tương tự" in msg_lower or "bài tập" in msg_lower:
+        if context and context.get("similar_exercise"):
+            sim = context.get("similar_exercise")
+            reply = f"Gia sư gửi em bài tập tương tự cùng dạng để củng cố kiến thức nhé:\n\n{sim}"
+        else:
+            reply = (
+                "Gia sư gửi em bài toán rèn luyện kỹ năng:\n\n"
+                "**Đề bài:** Giải phương trình: $$\\frac{2x - 3}{x - 1} = \\frac{1}{x - 1}$$\n\n"
+                "*Gợi ý:* Đừng quên bước tìm ĐKXĐ trước khi khử mẫu nhé!"
+            )
+        actions = ["Nghiệm bài này là mấy ạ?", "Xem hướng dẫn giải bài này"]
 
     else:
         reply = (
-            f"Gia sư luôn đồng hành cùng em! Em đang ở chế độ **{('Gia sư (gợi ý từng nấc)' if mode == 'tutor' else 'Chấm nhanh')}**. "
-            "Em có thể bấm vào các nút thao tác nhanh bên trên hoặc nhập câu hỏi cụ thể về dòng em chưa hiểu nhé."
+            f"Chào em! Gia sư đã ghi nhận câu hỏi: *\"{msg_clean}\"*.\n\n"
+            "Em muốn Gia sư giải thích chi tiết phương pháp làm, giải thích vì sao bị sai, "
+            "hay cung cấp thêm các ví dụ minh họa từng bước? Em hãy nhắn rõ hơn nhé!"
         )
-        actions = ["Vì sao bước đó bị sai?", "Gợi ý thêm (Cấp 2)", "Thử bài tương tự"]
+        actions = ["Giải thích phương pháp giải", "Cho ví dụ minh họa", "Xem bài tập tương tự"]
 
     return ChatResponse(reply=reply, suggested_actions=actions)
